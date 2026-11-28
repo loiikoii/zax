@@ -6,7 +6,7 @@ function getManifest() {
     return JSON.stringify({
         "id": "123",
         "name": "123",
-        "version": "1.1.2",
+        "version": "1.1.3",
         "baseUrl": "https://123av.org",
         "referrer": "https://123av.org/",
         "iconUrl": "https://123av.org/assets/123av/favicon.png",
@@ -124,7 +124,7 @@ function getUrlCountries() { return ""; }
 function getUrlYears() { return ""; }
 
 // =============================================================================
-// PARSERS
+// PARSERS & STREAM EXTRACTORS
 // =============================================================================
 
 var PluginUtils = {
@@ -192,6 +192,63 @@ var PluginUtils = {
         } catch (e) {
             return [];
         }
+    },
+    extractStreamCandidates: function (htmlContent, pageUrl) {
+        var html = String(htmlContent || "");
+        var results = [];
+        var seen = {};
+
+        var addCandidate = function (url, isEmbed, label) {
+            var clean = PluginUtils.normalizeUrl(url, "https://123av.org");
+            if (!clean || clean.indexOf("mrstcdn.store") !== -1) return;
+            if (!seen[clean]) {
+                seen[clean] = true;
+                results.push({
+                    url: clean,
+                    isEmbed: !!isEmbed,
+                    label: label || (isEmbed ? "Embed" : "Stream")
+                });
+            }
+        };
+
+        // 1. Direct m3u8 / mp4 URLs
+        var mediaMatches = html.match(/https?:\/\/[^"'\s<>\\]+\.(?:m3u8|mp4)[^"'\s<>\\]*/gi) || [];
+        for (var i = 0; i < mediaMatches.length; i++) {
+            var mUrl = mediaMatches[i].replace(/\\\//g, "/");
+            if (mUrl.indexOf("preview.mp4") === -1) {
+                addCandidate(mUrl, false, "Stream #" + (results.length + 1));
+            }
+        }
+
+        // 2. eval() / UUID stream reconstruction
+        var evalMatch = html.match(/eval\(function\(p,a,c,k,e,d\)[\s\S]*?'([^']+)'\.split\('\|'\)/i);
+        if (evalMatch) {
+            var parts = evalMatch[1].split("|");
+            var uuidParts = [];
+            for (var p = 0; p < parts.length; p++) {
+                if (parts[p].match(/^[0-9a-f]{8,12}$/i)) uuidParts.push(parts[p]);
+            }
+            if (uuidParts.length >= 5) {
+                var uuid = uuidParts[0] + "-" + uuidParts[1] + "-" + uuidParts[2] + "-" + uuidParts[3] + "-" + uuidParts[4];
+                addCandidate("https://surrit.com/" + uuid + "/playlist.m3u8", false, "HLS #" + (results.length + 1));
+            }
+        }
+
+        // 3. Iframes / embed URLs
+        var iframeRegex = /<iframe[^>]+(?:src|data-src)=["']([^"']+)["'][^>]*>/gi;
+        var ifMatch;
+        while ((ifMatch = iframeRegex.exec(html)) !== null) {
+            var src = ifMatch[1];
+            if (/ad|pop|banner|stats|analytics|track/i.test(src)) continue;
+            addCandidate(src, true, "Embed #" + (results.length + 1));
+        }
+
+        // 4. Fallback pageUrl
+        if (pageUrl) {
+            addCandidate(pageUrl, true, "Trang phát");
+        }
+
+        return results;
     }
 };
 
@@ -207,7 +264,6 @@ function parseListResponse(html) {
             for (var i = 1; i < parts.length; i++) {
                 var cardHtml = parts[i];
 
-                // Cắt phạm vi thẻ hiện tại nếu có thẻ thumbnail group kế tiếp
                 var nextIdx = cardHtml.indexOf('thumbnail group');
                 if (nextIdx !== -1) {
                     cardHtml = cardHtml.substring(0, nextIdx);
@@ -221,7 +277,6 @@ function parseListResponse(html) {
                 var pathOnly = cleanHref.replace(/^https?:\/\/[^\/]+/i, "");
                 if (pathOnly.indexOf("/") === 0) pathOnly = pathOnly.substring(1);
 
-                // Chuẩn hóa bỏ tiền tố dmXX/ nếu có để slug gọn như vi/san-064
                 var normalizedPath = pathOnly.replace(/^dm\d+\//i, "");
                 if (!normalizedPath || normalizedPath.indexOf("javascript:") === 0) continue;
 
@@ -232,7 +287,6 @@ function parseListResponse(html) {
                 var codeMatch = slug.match(/([a-z0-9]+-[a-z0-9_-]+)$/i);
                 var videoCode = codeMatch ? codeMatch[1].toUpperCase() : slug.toUpperCase();
 
-                // Lấy tiêu đề từ link tiêu đề bên dưới hoặc alt
                 var titleLinkMatch = cardHtml.match(/<a[^>]*class="[^"]*text-secondary[^"]*"[^>]*>([\s\S]*?)<\/a>/i);
                 var altMatch = cardHtml.match(/\balt=["']([^"']+)["']/i);
                 var title = (titleLinkMatch ? PluginUtils.cleanText(titleLinkMatch[1]) : "") ||
@@ -241,7 +295,6 @@ function parseListResponse(html) {
 
                 var poster = PluginUtils.extractPosterFromHtml(cardHtml, baseOrigin);
 
-                // Ghép thời lượng dạng H:MM:SS hoặc MM:SS nếu chia thành nhiều span con
                 var durSpanMatch = cardHtml.match(/<span[^>]*class="[^"]*rounded-lg[^"]*"[^>]*>([\s\S]*?)<\/span>/i);
                 var duration = durSpanMatch ? PluginUtils.cleanText(durSpanMatch[1]).replace(/\s*:\s*/g, ":") : "";
 
@@ -367,7 +420,7 @@ function parseMovieDetail(htmlContent, pageUrl) {
             for (var i = 0; i < playerItems.length; i++) {
                 var item = playerItems[i] || {};
                 episodes.push({
-                    id: item.url || fallbackPlayUrl,
+                    id: PluginUtils.normalizeUrl(item.url, "https://123av.org") || fallbackPlayUrl,
                     name: "Server HD #" + (item.name || (i + 1)),
                     slug: "server-" + (i + 1)
                 });
@@ -381,9 +434,18 @@ function parseMovieDetail(htmlContent, pageUrl) {
         }
 
         if (servers.length === 0) {
+            var candidates = PluginUtils.extractStreamCandidates(htmlContent, fallbackPlayUrl);
+            var fallbackEpisodes = [];
+            for (var c = 0; c < candidates.length; c++) {
+                fallbackEpisodes.push({
+                    id: candidates[c].url,
+                    name: candidates[c].label,
+                    slug: "stream-" + (c + 1)
+                });
+            }
             servers.push({
-                name: "123AV Web",
-                episodes: [{
+                name: "123AV Sources",
+                episodes: fallbackEpisodes.length > 0 ? fallbackEpisodes : [{
                     id: fallbackPlayUrl,
                     name: "Full",
                     slug: "full"
@@ -415,30 +477,19 @@ function parseMovieDetail(htmlContent, pageUrl) {
 
 function parseDetailResponse(htmlContent, pageUrl) {
     var html = String(htmlContent || "");
-    var targetUrl = pageUrl || "";
-
-    if (!targetUrl && html) {
-        var canon = html.match(/<link\s+rel=["']canonical["']\s+href=["']([^"']+)["']/i);
-        if (canon) targetUrl = canon[1];
-    }
-
-    var directStream = "";
-    var m3u8Match = html.match(/https?:\/\/[^"'\s<>]+\.m3u8[^"'\s<>]*/i);
-    if (m3u8Match && m3u8Match[0].indexOf("mrstcdn.store") === -1) {
-        directStream = m3u8Match[0];
-    }
-
-    var iframeMatch = html.match(/<iframe[^>]+(?:src|data-src)=["']([^"']+)["']/i);
-    if (!directStream && iframeMatch && iframeMatch[1].indexOf("http") === 0) {
-        targetUrl = iframeMatch[1];
-    }
+    var candidates = PluginUtils.extractStreamCandidates(html, pageUrl);
+    var chosen = candidates.length > 0 ? candidates[0] : {
+        url: pageUrl || "",
+        isEmbed: true
+    };
 
     return JSON.stringify({
-        url: directStream || targetUrl,
-        isEmbed: !directStream,
+        url: chosen.url,
+        isEmbed: !!chosen.isEmbed,
         headers: {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-            "Referer": "https://123av.org/"
+            "Referer": "https://123av.org/",
+            "Origin": "https://123av.org"
         },
         subtitles: []
     });
