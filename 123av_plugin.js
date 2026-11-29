@@ -6,7 +6,7 @@ function getManifest() {
     return JSON.stringify({
         "id": "123",
         "name": "123",
-        "version": "1.3.0",
+        "version": "1.3.1",
         "baseUrl": "https://123av.org",
         "referrer": "https://123av.org/",
         "iconUrl": "https://123av.org/assets/123av/favicon.png",
@@ -208,16 +208,16 @@ var PluginUtils = {
         return "";
     },
     extractStreamUrlFast: function (html) {
-        var content = String(html || "");
+        var content = String(html || "").replace(/\\\//g, "/");
 
-        // 1. Trực tiếp link .m3u8 gắn với CDN video
-        var m3u8Match = content.match(/https?:\/\/[a-z0-9.-]*(?:surrit|sixyik|nineyu|fourhoi|mrstcdn)\.(?:com|store)\/[^"'\s<>\\]+\.m3u8[^"'\s<>\\]*/i);
-        if (m3u8Match) {
-            return m3u8Match[0].replace(/\\\//g, "/");
+        // 1. Link .m3u8 trực tiếp
+        var m3u8Match = content.match(/https?:\/\/[^"'\s<>\\]+\.m3u8[^"'\s<>\\]*/i);
+        if (m3u8Match && m3u8Match[0].indexOf("mrstcdn.store") === -1) {
+            return m3u8Match[0];
         }
 
         // 2. UUID đi kèm domain CDN video
-        var cdnUuidMatch = content.match(/(?:https?:)?\/\/([a-z0-9.-]*(?:surrit|sixyik|nineyu|fourhoi|mrstcdn)\.(?:com|store))\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
+        var cdnUuidMatch = content.match(/(?:https?:)?\/\/([a-z0-9.-]*(?:surrit|sixyik|nineyu|fourhoi)\.com)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
         if (cdnUuidMatch) {
             var host = cdnUuidMatch[1].toLowerCase();
             if (host === "surrit.com") host = "c.surrit.com";
@@ -235,6 +235,29 @@ var PluginUtils = {
             if (uuidParts.length >= 5) {
                 var evalUuid = uuidParts[0] + "-" + uuidParts[1] + "-" + uuidParts[2] + "-" + uuidParts[3] + "-" + uuidParts[4];
                 return "https://c.surrit.com/" + evalUuid + "/playlist.m3u8";
+            }
+        }
+
+        // 4. Quét UUID trong mã nguồn trang (bỏ qua UUID của quảng cáo/tracking)
+        var uuidRegex = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+        var matches = content.match(uuidRegex) || [];
+        var blacklist = ["snaptrckr", "user_uuid", "popunder", "banner", "monitoring", "crypto", "randomUUID", "generateUUID", "analytics"];
+
+        for (var i = 0; i < matches.length; i++) {
+            var u = matches[i];
+            var isBad = false;
+            var idx = content.indexOf(u);
+            if (idx !== -1) {
+                var context = content.substring(Math.max(0, idx - 80), Math.min(content.length, idx + 80)).toLowerCase();
+                for (var j = 0; j < blacklist.length; j++) {
+                    if (context.indexOf(blacklist[j].toLowerCase()) !== -1) {
+                        isBad = true;
+                        break;
+                    }
+                }
+            }
+            if (!isBad) {
+                return "https://c.surrit.com/" + u + "/playlist.m3u8";
             }
         }
 
@@ -413,17 +436,14 @@ function parseMovieDetail(htmlContent, pageUrl) {
         }
 
         var streamUrl = PluginUtils.extractStreamUrlFast(html);
-        var servers = [];
-        if (streamUrl) {
-            servers.push({
-                name: "Stream",
-                episodes: [{
-                    id: streamUrl,
-                    name: "Full",
-                    slug: "full"
-                }]
-            });
-        }
+        var servers = [{
+            name: "Stream",
+            episodes: [{
+                id: streamUrl || "empty",
+                name: "Full",
+                slug: "full"
+            }]
+        }];
 
         var cleanDesc = PluginUtils.cleanText(desc);
         if (actorPlain.length > 0 && cleanDesc.toLowerCase().indexOf(actorPlain.join(", ").toLowerCase()) === -1) {
