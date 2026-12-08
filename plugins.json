@@ -18,7 +18,7 @@
         {
             "id": "tam",
             "name": "Tam",
-            "version": "1.4.1",
+            "version": "1.4.2",
             "scriptUrl": "https://raw.githubusercontent.com/loiikoii/zax/refs/heads/main/tam_plugin.js",
             "iconUrl": "https://raw.githubusercontent.com/loiikoii/zax/refs/heads/main/miss.ico"
         }
