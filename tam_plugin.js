@@ -548,7 +548,7 @@ function parseMovieDetail(htmlContent, pageUrl) {
         // 3. Cuối cùng là các thể loại còn lại
         var combinedTags = [];
         if (categoryTags.length > 0) {
-            var pickIdx = categoryTags.length >= 3 ? 2 : categoryTags.length - 1;
+            var pickIdx = categoryTags.length >= 2 ? 1 : 0;
             var leadGenre = categoryTags[pickIdx];
             var remainingGenres = categoryTags.filter(function (_, idx) {
                 return idx !== pickIdx;
