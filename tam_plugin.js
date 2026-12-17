@@ -6,7 +6,7 @@ function getManifest() {
     return JSON.stringify({
         "id": "tam",
         "name": "Tam",
-        "version": "1.5.2",
+        "version": "1.4.8",
         "baseUrl": "https://123av.org",
         "referrer": "https://123av.org/",
         "iconUrl": "https://123av.org/assets/123av/favicon.png",
@@ -224,35 +224,7 @@ var PluginUtils = {
         var actorList = excludeActors || [];
 
         var parts = src.split('class="thumbnail group');
-        if (parts.length <= 1) {
-            var fallbackMatches = src.match(/<a\b[^>]*href=["']([^"']*(?:vi|en|ja)\/[^"'#?]+)["'][^>]*>[\s\S]*?<\/a>/gi) || [];
-            for (var f = 0; f < fallbackMatches.length; f++) {
-                var block = fallbackMatches[f];
-                var hMatch = block.match(/href=["']([^"']+)["']/i);
-                if (!hMatch) continue;
-                var pOnly = hMatch[1].replace(/^https?:\/\/[^\/]+/i, "").replace(/^\/+/, "").replace(/^dm\d+\//i, "");
-                if (!pOnly || /^(?:actresses|genres|makers|search)(?:\/|$)/i.test(pOnly)) continue;
-                if (seenSlugs[pOnly]) continue;
-                var thumbFallback = PluginUtils.extractPosterFromHtml(block, baseOrigin);
-                if (!thumbFallback) continue;
-                seenSlugs[pOnly] = true;
-                var tFallback = PluginUtils.cleanText(block) || pOnly.toUpperCase();
-                movies.push({
-                    id: pOnly,
-                    slug: pOnly,
-                    title: tFallback,
-                    posterUrl: thumbFallback,
-                    thumbUrl: thumbFallback,
-                    backdropUrl: thumbFallback,
-                    description: "",
-                    year: 0,
-                    quality: "HD",
-                    episode_current: "Full",
-                    lang: "Vi"
-                });
-            }
-            return movies;
-        }
+        if (parts.length <= 1) return movies;
 
         for (var i = 1; i < parts.length; i++) {
             var cardHtml = parts[i];
@@ -325,11 +297,11 @@ var PluginUtils = {
     extractSuggestedMovies: function (html, currentSlug, excludeActors) {
         var src = String(html || "");
         var lower = src.toLowerCase();
-        var keywords = ["cùng thể loại", "có thể bạn sẽ thích", "tương tự", "you may also like", "similar", "related", "recommended"];
+        var markers = ["cùng thể loại", "có thể bạn sẽ thích", "tương tự", "you may also like", "similar", "đề xuất", "related", "recommended"];
         var startIdx = -1;
 
-        for (var k = 0; k < keywords.length; k++) {
-            var pos = lower.indexOf(keywords[k]);
+        for (var m = 0; m < markers.length; m++) {
+            var pos = lower.indexOf(markers[m]);
             if (pos !== -1) {
                 var cardPos = src.indexOf('class="thumbnail group', pos);
                 if (cardPos !== -1) {
@@ -347,28 +319,19 @@ var PluginUtils = {
     },
     unpackEvalBlocks: function (html) {
         var src = String(html || "");
-        var result = "";
+        var result = src;
         var marker = "eval(function(p,a,c,k,e,";
         var searchFrom = 0;
-        var maxBlocks = 6;
-        var countBlocks = 0;
+        var unpackedCount = 0;
 
-        while (countBlocks < maxBlocks) {
+        while (unpackedCount < 3) {
             var idx = src.indexOf(marker, searchFrom);
             if (idx === -1) break;
-            countBlocks++;
 
-            var tail = src.substring(idx, Math.min(src.length, idx + 5000));
-            var splitIdx = tail.indexOf(".split(");
-            if (splitIdx === -1) {
-                searchFrom = idx + marker.length;
-                continue;
-            }
-
-            var endMatch = tail.substring(Math.max(0, splitIdx - 700), splitIdx + 20)
-                .match(/,\s*(\d+)\s*,\s*(\d+)\s*,\s*(['"])([\s\S]*?)\3\s*\.split\s*\(\s*(['"])\|\5\s*\)/);
+            var tail = src.substring(idx, Math.min(src.length, idx + 4000));
+            var endMatch = tail.match(/,\s*(\d+)\s*,\s*(\d+)\s*,\s*(['"])([\s\S]*?)\3\s*\.split\s*\(\s*(['"])\|\5\s*\)/);
             if (!endMatch) {
-                searchFrom = idx + splitIdx + 7;
+                searchFrom = idx + marker.length;
                 continue;
             }
 
@@ -376,39 +339,32 @@ var PluginUtils = {
             var c = parseInt(endMatch[2], 10);
             var k = endMatch[4].split("|");
 
-            var argsPart = tail.substring(0, Math.max(0, splitIdx - endMatch[0].length + 25));
-            var pStart = argsPart.indexOf("return p}(");
-            if (pStart === -1) pStart = argsPart.indexOf("return p} (");
-            if (pStart !== -1 && a > 1 && c > 0) {
-                var qIdx = argsPart.indexOf("'", pStart);
-                var qChar = "'";
-                var dqIdx = argsPart.indexOf('"', pStart);
-                if (qIdx === -1 || (dqIdx !== -1 && dqIdx < qIdx)) {
-                    qIdx = dqIdx;
-                    qChar = '"';
-                }
-                if (qIdx !== -1) {
-                    var pEnd = argsPart.lastIndexOf(qChar);
-                    if (pEnd > qIdx) {
-                        var p = argsPart.substring(qIdx + 1, pEnd).replace(/\\'/g, "'").replace(/\\"/g, '"');
-                        var dict = {};
-                        var count = c;
-                        while (count--) {
-                            var keyStr = count.toString(a);
-                            dict[keyStr] = (k[count] && k[count].length > 0) ? k[count] : keyStr;
-                        }
-                        var unpacked = p.replace(/\b[0-9a-zA-Z]+\b/g, function (token) {
-                            return Object.prototype.hasOwnProperty.call(dict, token) ? dict[token] : token;
-                        });
-                        result += "\n" + unpacked;
-                    }
-                }
+            var argsPart = tail.substring(0, endMatch.index);
+            var pMatch = argsPart.match(/return\s+p\s*\}\s*\(\s*(['"])([\s\S]*?)\1\s*,\s*$/);
+            if (!pMatch) {
+                pMatch = argsPart.match(/\)\s*\(\s*(['"])([\s\S]*?)\1\s*,\s*$/);
             }
 
-            searchFrom = idx + splitIdx + 7;
+            if (pMatch && a > 1 && c > 0) {
+                var p = pMatch[2].replace(/\\'/g, "'").replace(/\\"/g, '"');
+                var dict = {};
+                var count = c;
+                while (count--) {
+                    var keyStr = count.toString(a);
+                    dict[keyStr] = (k[count] && k[count].length > 0) ? k[count] : keyStr;
+                }
+
+                var unpacked = p.replace(/\b[0-9a-zA-Z]+\b/g, function (token) {
+                    return Object.prototype.hasOwnProperty.call(dict, token) ? dict[token] : token;
+                });
+                result += "\n" + unpacked;
+                unpackedCount++;
+            }
+
+            searchFrom = idx + endMatch.index + endMatch[0].length;
         }
 
-        return src + result;
+        return result;
     },
     extractStreamsFromHtml: function (html) {
         var expandedHtml = PluginUtils.unpackEvalBlocks(html);
@@ -423,18 +379,17 @@ var PluginUtils = {
         var pushUrl = function (u) {
             var clean = String(u || "").trim();
             if (!clean || clean.indexOf("mrstcdn.store") !== -1) return;
-            if (clean.indexOf("//") === 0) clean = "https:" + clean;
             if (!seen[clean]) {
                 seen[clean] = true;
                 urls.push(clean);
             }
         };
 
-        // 1. Tìm trực tiếp link .m3u8 hoặc .mp4
-        var m3u8Matches = content.match(/https?:\/\/[^"'\s<>\\]+\.(?:m3u8|mp4)[^"'\s<>\\]*/gi) || [];
+        var m3u8Matches = content.match(/https?:\/\/[^"'\s<>\\]+\.m3u8[^"'\s<>\\]*/gi) || [];
         for (var m = 0; m < m3u8Matches.length; m++) {
             if (/surrit|playlist/i.test(m3u8Matches[m])) {
                 pushUrl(m3u8Matches[m]);
+                return urls;
             }
         }
         for (var m2 = 0; m2 < m3u8Matches.length; m2++) {
@@ -442,7 +397,6 @@ var PluginUtils = {
         }
         if (urls.length > 0) return urls;
 
-        // 2. Tìm UUID gắn với domain CDN stream
         var cdnUuidMatch = content.match(/(?:https?:)?\/\/([a-z0-9.-]*(?:surrit|sixyik|nineyu|fourhoi)\.com)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
         if (cdnUuidMatch) {
             var uuid = cdnUuidMatch[2];
@@ -451,17 +405,16 @@ var PluginUtils = {
             return urls;
         }
 
-        // 3. Tìm UUID trong ngữ cảnh player / stream
         var uuidRegex = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
         var matches = content.match(uuidRegex) || [];
         var blacklist = ["snaptrckr", "user_uuid", "popunder", "banner", "monitoring", "crypto", "randomuuid", "generateuuid", "analytics", "sentry", "session", "csrf", "token"];
-        var streamHints = ["surrit", "sixyik", "nineyu", "fourhoi", "playlist.m3u8", "m3u8", "480p", "720p", "1080p", "video", "plyr", "stream", "source", "blob:"];
+        var streamHints = ["surrit", "sixyik", "nineyu", "fourhoi", "playlist.m3u8", "m3u8", "480p", "720p", "1080p", "video", "plyr", "blob:"];
 
         for (var i = 0; i < matches.length; i++) {
             var u = matches[i];
             var idx = content.indexOf(u);
             if (idx === -1) continue;
-            var context = content.substring(Math.max(0, idx - 120), Math.min(content.length, idx + 120)).toLowerCase();
+            var context = content.substring(Math.max(0, idx - 100), Math.min(content.length, idx + 100)).toLowerCase();
 
             var isBad = false;
             for (var j = 0; j < blacklist.length; j++) {
@@ -543,10 +496,6 @@ function parseMovieDetail(htmlContent, pageUrl) {
     try {
         var html = String(htmlContent || "");
         var title = PluginUtils.getMeta(html, "og:title") || "";
-        if (!title) {
-            var titleTag = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-            if (titleTag) title = PluginUtils.cleanText(titleTag[1]);
-        }
         var thumb = PluginUtils.normalizeUrl(PluginUtils.getMeta(html, "og:image") || "", "https://123av.org");
         var desc = PluginUtils.getMeta(html, "og:description") || "";
 
@@ -568,11 +517,10 @@ function parseMovieDetail(htmlContent, pageUrl) {
             if (yr) year = yr;
         }
 
-        // Bắt tag diễn viên linh hoạt
         var actorTags = [];
         var actorPlain = [];
         var seenActors = {};
-        var actorPattern = /<a\b[^>]*href=["']([^"']*\/actress(?:es)?\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+        var actorPattern = /<a\b[^>]*href=["']([^"']*\/actresses\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
         var match;
         while ((match = actorPattern.exec(html)) !== null) {
             var aHref = match[1].split("#")[0].trim();
@@ -589,10 +537,9 @@ function parseMovieDetail(htmlContent, pageUrl) {
             }
         }
 
-        // Bắt tag thể loại linh hoạt
         var categoryTags = [];
         var seenGenres = {};
-        var genrePattern = /<a\b[^>]*href=["']([^"']*\/genre(?:s)?\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+        var genrePattern = /<a\b[^>]*href=["']([^"']*\/genres\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
         while ((match = genrePattern.exec(html)) !== null) {
             var gHref = match[1].split("#")[0].trim();
             var gName = PluginUtils.cleanText(match[2]);
@@ -604,6 +551,9 @@ function parseMovieDetail(htmlContent, pageUrl) {
             }
         }
 
+        // 1. Đưa thể loại thứ 2 (index 1) lên đầu tiên để Vax làm hàng đề xuất
+        // 2. Tiếp theo là thẻ diễn viên
+        // 3. Cuối cùng là các thể loại còn lại
         var combinedTags = [];
         if (categoryTags.length > 0) {
             var pickIdx = categoryTags.length >= 2 ? 1 : 0;
@@ -634,22 +584,19 @@ function parseMovieDetail(htmlContent, pageUrl) {
         }
 
         var streamUrls = PluginUtils.extractStreamsFromHtml(html);
-        var detailSlugPath = slug ? ("vi/" + slug) : "";
         var episodes = [];
         for (var s = 0; s < streamUrls.length; s++) {
             episodes.push({
                 id: streamUrls[s],
                 name: s === 0 ? "Full (CDN Nhanh)" : "Full (Dự phòng)",
-                slug: detailSlugPath || ("part-" + (s + 1)),
-                url: streamUrls[s],
-                link_m3u8: streamUrls[s]
+                slug: "part-" + (s + 1)
             });
         }
         if (episodes.length === 0) {
             episodes.push({
-                id: detailSlugPath,
+                id: "",
                 name: "Full",
-                slug: detailSlugPath || "full"
+                slug: "full"
             });
         }
 
@@ -666,8 +613,8 @@ function parseMovieDetail(htmlContent, pageUrl) {
         }
 
         return JSON.stringify({
-            id: slug || "123av-item",
-            title: PluginUtils.cleanText(title) || (slug ? slug.toUpperCase() : "123AV"),
+            id: slug,
+            title: PluginUtils.cleanText(title) || slug.toUpperCase(),
             posterUrl: thumb,
             backdropUrl: thumb,
             description: cleanDesc,
@@ -686,40 +633,14 @@ function parseMovieDetail(htmlContent, pageUrl) {
             casts: actorPlain.join(", ")
         });
     } catch (e) {
-        return JSON.stringify({
-            id: "123av-fallback",
-            title: "123AV",
-            posterUrl: "",
-            backdropUrl: "",
-            description: "",
-            year: 0,
-            rating: 0,
-            quality: "HD",
-            servers: [{ name: "Stream", episodes: [{ id: "", name: "Full", slug: "full" }] }],
-            episode_current: "Full",
-            lang: "Vi",
-            category: "",
-            country: "Japan",
-            director: "",
-            casts: ""
-        });
+        return "null";
     }
 }
 
 function parseDetailResponse(htmlContent, pageUrl) {
     var html = String(htmlContent || "");
-    var cleanPageUrl = String(pageUrl || "").trim();
-    var streamUrl = "";
-
-    if (/\.(?:m3u8|mp4)(?:[?#].*)?$/i.test(cleanPageUrl)) {
-        streamUrl = cleanPageUrl;
-    } else if (/^\s*#EXTM3U/i.test(html)) {
-        var embeddedM3u8 = html.match(/https?:\/\/[^\s"'<>]+\.m3u8[^\s"'<>]*/i);
-        streamUrl = embeddedM3u8 ? embeddedM3u8[0] : cleanPageUrl;
-    } else {
-        var streamUrls = PluginUtils.extractStreamsFromHtml(html);
-        streamUrl = streamUrls.length > 0 ? streamUrls[0] : "";
-    }
+    var streamUrls = PluginUtils.extractStreamsFromHtml(html);
+    var streamUrl = streamUrls.length > 0 ? streamUrls[0] : "";
 
     return JSON.stringify({
         url: streamUrl,
