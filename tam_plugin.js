@@ -6,7 +6,7 @@ function getManifest() {
     return JSON.stringify({
         "id": "tam",
         "name": "Tam",
-        "version": "1.5.1",
+        "version": "1.5.2",
         "baseUrl": "https://123av.org",
         "referrer": "https://123av.org/",
         "iconUrl": "https://123av.org/assets/123av/favicon.png",
@@ -225,7 +225,6 @@ var PluginUtils = {
 
         var parts = src.split('class="thumbnail group');
         if (parts.length <= 1) {
-            // Dự phòng nếu trang đổi class thẻ phim: quét các thẻ <a href=".../vi/..."> có ảnh
             var fallbackMatches = src.match(/<a\b[^>]*href=["']([^"']*(?:vi|en|ja)\/[^"'#?]+)["'][^>]*>[\s\S]*?<\/a>/gi) || [];
             for (var f = 0; f < fallbackMatches.length; f++) {
                 var block = fallbackMatches[f];
@@ -351,7 +350,7 @@ var PluginUtils = {
         var result = "";
         var marker = "eval(function(p,a,c,k,e,";
         var searchFrom = 0;
-        var maxBlocks = 4;
+        var maxBlocks = 6;
         var countBlocks = 0;
 
         while (countBlocks < maxBlocks) {
@@ -359,14 +358,14 @@ var PluginUtils = {
             if (idx === -1) break;
             countBlocks++;
 
-            var tail = src.substring(idx, Math.min(src.length, idx + 4500));
+            var tail = src.substring(idx, Math.min(src.length, idx + 5000));
             var splitIdx = tail.indexOf(".split(");
             if (splitIdx === -1) {
                 searchFrom = idx + marker.length;
                 continue;
             }
 
-            var endMatch = tail.substring(Math.max(0, splitIdx - 600), splitIdx + 20)
+            var endMatch = tail.substring(Math.max(0, splitIdx - 700), splitIdx + 20)
                 .match(/,\s*(\d+)\s*,\s*(\d+)\s*,\s*(['"])([\s\S]*?)\3\s*\.split\s*\(\s*(['"])\|\5\s*\)/);
             if (!endMatch) {
                 searchFrom = idx + splitIdx + 7;
@@ -424,13 +423,15 @@ var PluginUtils = {
         var pushUrl = function (u) {
             var clean = String(u || "").trim();
             if (!clean || clean.indexOf("mrstcdn.store") !== -1) return;
+            if (clean.indexOf("//") === 0) clean = "https:" + clean;
             if (!seen[clean]) {
                 seen[clean] = true;
                 urls.push(clean);
             }
         };
 
-        var m3u8Matches = content.match(/https?:\/\/[^"'\s<>\\]+\.m3u8[^"'\s<>\\]*/gi) || [];
+        // 1. Tìm trực tiếp link .m3u8 hoặc .mp4
+        var m3u8Matches = content.match(/https?:\/\/[^"'\s<>\\]+\.(?:m3u8|mp4)[^"'\s<>\\]*/gi) || [];
         for (var m = 0; m < m3u8Matches.length; m++) {
             if (/surrit|playlist/i.test(m3u8Matches[m])) {
                 pushUrl(m3u8Matches[m]);
@@ -441,6 +442,7 @@ var PluginUtils = {
         }
         if (urls.length > 0) return urls;
 
+        // 2. Tìm UUID gắn với domain CDN stream
         var cdnUuidMatch = content.match(/(?:https?:)?\/\/([a-z0-9.-]*(?:surrit|sixyik|nineyu|fourhoi)\.com)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
         if (cdnUuidMatch) {
             var uuid = cdnUuidMatch[2];
@@ -449,16 +451,17 @@ var PluginUtils = {
             return urls;
         }
 
+        // 3. Tìm UUID trong ngữ cảnh player / stream
         var uuidRegex = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
         var matches = content.match(uuidRegex) || [];
         var blacklist = ["snaptrckr", "user_uuid", "popunder", "banner", "monitoring", "crypto", "randomuuid", "generateuuid", "analytics", "sentry", "session", "csrf", "token"];
-        var streamHints = ["surrit", "sixyik", "nineyu", "fourhoi", "playlist.m3u8", "m3u8", "480p", "720p", "1080p", "video", "plyr", "blob:"];
+        var streamHints = ["surrit", "sixyik", "nineyu", "fourhoi", "playlist.m3u8", "m3u8", "480p", "720p", "1080p", "video", "plyr", "stream", "source", "blob:"];
 
         for (var i = 0; i < matches.length; i++) {
             var u = matches[i];
             var idx = content.indexOf(u);
             if (idx === -1) continue;
-            var context = content.substring(Math.max(0, idx - 100), Math.min(content.length, idx + 100)).toLowerCase();
+            var context = content.substring(Math.max(0, idx - 120), Math.min(content.length, idx + 120)).toLowerCase();
 
             var isBad = false;
             for (var j = 0; j < blacklist.length; j++) {
@@ -565,10 +568,11 @@ function parseMovieDetail(htmlContent, pageUrl) {
             if (yr) year = yr;
         }
 
+        // Bắt tag diễn viên linh hoạt
         var actorTags = [];
         var actorPlain = [];
         var seenActors = {};
-        var actorPattern = /<a\b[^>]*href=["']([^"']*\/actresses\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+        var actorPattern = /<a\b[^>]*href=["']([^"']*\/actress(?:es)?\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
         var match;
         while ((match = actorPattern.exec(html)) !== null) {
             var aHref = match[1].split("#")[0].trim();
@@ -585,9 +589,10 @@ function parseMovieDetail(htmlContent, pageUrl) {
             }
         }
 
+        // Bắt tag thể loại linh hoạt
         var categoryTags = [];
         var seenGenres = {};
-        var genrePattern = /<a\b[^>]*href=["']([^"']*\/genres\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+        var genrePattern = /<a\b[^>]*href=["']([^"']*\/genre(?:s)?\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
         while ((match = genrePattern.exec(html)) !== null) {
             var gHref = match[1].split("#")[0].trim();
             var gName = PluginUtils.cleanText(match[2]);
@@ -706,7 +711,7 @@ function parseDetailResponse(htmlContent, pageUrl) {
     var cleanPageUrl = String(pageUrl || "").trim();
     var streamUrl = "";
 
-    if (/\.m3u8(?:[?#].*)?$/i.test(cleanPageUrl)) {
+    if (/\.(?:m3u8|mp4)(?:[?#].*)?$/i.test(cleanPageUrl)) {
         streamUrl = cleanPageUrl;
     } else if (/^\s*#EXTM3U/i.test(html)) {
         var embeddedM3u8 = html.match(/https?:\/\/[^\s"'<>]+\.m3u8[^\s"'<>]*/i);
