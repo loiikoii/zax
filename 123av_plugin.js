@@ -6,7 +6,7 @@ function getManifest() {
     return JSON.stringify({
         "id": "123",
         "name": "123",
-        "version": "1.3.8",
+        "version": "1.4.8",
         "baseUrl": "https://123av.org",
         "referrer": "https://123av.org/",
         "iconUrl": "https://123av.org/assets/123av/favicon.png",
@@ -174,12 +174,20 @@ var PluginUtils = {
         if (u.indexOf("/") === 0) return origin + u;
         return origin + "/" + u;
     },
-    toRelativeSlug: function (rawUrl) {
-        var u = String(rawUrl || "").trim();
+    toExactPathSlug: function (rawUrl, prefixFallback) {
+        var u = String(rawUrl || "").trim().split("#")[0].split("?")[0];
+        u = u.replace(/^https?:\/\/[^\/]+/i, "").replace(/^\/+/, "");
         if (!u) return "";
-        u = u.replace(/^https?:\/\/[^\/]+/i, "");
-        if (u.indexOf("/") !== 0) u = "/" + u;
-        return u;
+        if (/^(?:dm\d+\/)?(?:vi|en|ja)\//i.test(u)) return u;
+        if (prefixFallback && u.indexOf(prefixFallback) === 0) return "vi/" + u;
+        return "vi/" + u;
+    },
+    isRankingActressLink: function (href, name) {
+        var h = decodeURIComponent(String(href || "")).toLowerCase();
+        var n = String(name || "").toLowerCase();
+        if (/(?:ranking|top-|top\b|best-|popular|202\d|xep-hang|xếp hạng|bảng xếp hạng)/i.test(h)) return true;
+        if (/(?:bảng xếp hạng|xếp hạng|ranking|top\s*\d+|202\d)/i.test(n)) return true;
+        return false;
     },
     extractPosterFromHtml: function (htmlSnippet, baseOrigin) {
         var snippet = String(htmlSnippet || "");
@@ -207,12 +215,13 @@ var PluginUtils = {
 
         return "";
     },
-    parseCardsFromHtml: function (html, excludeSlug) {
+    parseCardsFromHtml: function (html, excludeSlug, excludeActors) {
         var src = String(html || "");
         var movies = [];
         var seenSlugs = {};
         var baseOrigin = "https://123av.org";
         var currentSlugClean = String(excludeSlug || "").toLowerCase().replace(/^\/+/, "");
+        var actorList = excludeActors || [];
 
         var parts = src.split('class="thumbnail group');
         if (parts.length <= 1) return movies;
@@ -239,7 +248,6 @@ var PluginUtils = {
             var slug = normalizedPath;
             if (currentSlugClean && slug.toLowerCase().indexOf(currentSlugClean) !== -1) continue;
             if (seenSlugs[slug]) continue;
-            seenSlugs[slug] = true;
 
             var codeMatch = slug.match(/([a-z0-9]+-[a-z0-9_-]+)$/i);
             var videoCode = codeMatch ? codeMatch[1].toUpperCase() : slug.toUpperCase();
@@ -250,14 +258,31 @@ var PluginUtils = {
                         (altMatch ? PluginUtils.cleanText(altMatch[1]) : "") ||
                         videoCode;
 
+            var isSameActor = false;
+            if (actorList.length > 0) {
+                var cardLower = (title + " " + PluginUtils.cleanText(cardHtml)).toLowerCase();
+                for (var a = 0; a < actorList.length; a++) {
+                    var actorName = String(actorList[a] || "").toLowerCase().trim();
+                    if (actorName.length >= 2 && cardLower.indexOf(actorName) !== -1) {
+                        isSameActor = true;
+                        break;
+                    }
+                }
+            }
+            if (isSameActor) continue;
+
+            seenSlugs[slug] = true;
+
             var poster = PluginUtils.extractPosterFromHtml(cardHtml, baseOrigin);
             var durSpanMatch = cardHtml.match(/<span[^>]*class="[^"]*rounded-lg[^"]*"[^>]*>([\s\S]*?)<\/span>/i);
             var duration = durSpanMatch ? PluginUtils.cleanText(durSpanMatch[1]).replace(/\s*:\s*/g, ":") : "";
 
             movies.push({
                 id: slug,
+                slug: slug,
                 title: title,
                 posterUrl: poster,
+                thumbUrl: poster,
                 backdropUrl: poster,
                 description: duration ? "Thời lượng: " + duration : "",
                 year: 0,
@@ -268,6 +293,24 @@ var PluginUtils = {
         }
 
         return movies;
+    },
+    extractSuggestedMovies: function (html, currentSlug, excludeActors) {
+        var src = String(html || "");
+        var markers = [
+            /(?:Cùng thể loại|Có thể bạn sẽ thích|Tương tự|You may also like|Similar)[\s\S]*?(<div[^>]*class="[^"]*thumbnail group[\s\S]*)$/i,
+            /(?:Đề xuất|Related|Recommended)[\s\S]*?(<div[^>]*class="[^"]*thumbnail group[\s\S]*)$/i
+        ];
+
+        for (var m = 0; m < markers.length; m++) {
+            var found = src.match(markers[m]);
+            if (found && found[1]) {
+                var items = PluginUtils.parseCardsFromHtml(found[1], currentSlug, excludeActors);
+                if (items.length > 0) return items.slice(0, 12);
+            }
+        }
+
+        var midIdx = Math.floor(src.length * 0.45);
+        return PluginUtils.parseCardsFromHtml(src.substring(midIdx), currentSlug, excludeActors).slice(0, 12);
     },
     unpackEvalBlocks: function (html) {
         var src = String(html || "");
@@ -395,7 +438,7 @@ var PluginUtils = {
 function parseListResponse(html) {
     try {
         html = String(html || "");
-        var movies = PluginUtils.parseCardsFromHtml(html, "");
+        var movies = PluginUtils.parseCardsFromHtml(html, "", []);
 
         var currentPage = 1;
         var totalPages = 1;
@@ -472,10 +515,13 @@ function parseMovieDetail(htmlContent, pageUrl) {
         var actorPattern = /<a\b[^>]*href=["']([^"']*\/actresses\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
         var match;
         while ((match = actorPattern.exec(html)) !== null) {
-            var aHref = match[1].split("?")[0].trim();
+            var aHref = match[1].split("#")[0].trim();
             var aName = PluginUtils.cleanText(match[2]);
-            if (!aName || aName.length < 2 || /<img/i.test(match[2])) continue;
-            var aSlug = PluginUtils.toRelativeSlug(aHref);
+            if (!aName || aName.length < 2 || aName.length > 45 || /<img/i.test(match[2])) continue;
+            if (PluginUtils.isRankingActressLink(aHref, aName)) continue;
+
+            var aSlug = PluginUtils.toExactPathSlug(aHref, "actresses/");
+            if (!aSlug) continue;
             if (!seenActors[aName.toLowerCase()]) {
                 seenActors[aName.toLowerCase()] = true;
                 actorPlain.push(aName);
@@ -483,11 +529,33 @@ function parseMovieDetail(htmlContent, pageUrl) {
             }
         }
 
-        var genres = [];
+        var categoryTags = [];
+        var seenGenres = {};
         var genrePattern = /<a\b[^>]*href=["']([^"']*\/genres\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
         while ((match = genrePattern.exec(html)) !== null) {
+            var gHref = match[1].split("#")[0].trim();
             var gName = PluginUtils.cleanText(match[2]);
-            if (gName && genres.indexOf(gName) === -1) genres.push(gName);
+            if (!gName || gName.length < 2) continue;
+            var gSlug = PluginUtils.toExactPathSlug(gHref, "genres/");
+            if (!seenGenres[gName.toLowerCase()]) {
+                seenGenres[gName.toLowerCase()] = true;
+                categoryTags.push("[" + gName + "](" + gSlug + ")");
+            }
+        }
+
+        // 1. Đưa thể loại thứ 2 (index 1) lên đầu tiên để Vax làm hàng đề xuất
+        // 2. Tiếp theo là thẻ diễn viên
+        // 3. Cuối cùng là các thể loại còn lại
+        var combinedTags = [];
+        if (categoryTags.length > 0) {
+            var pickIdx = categoryTags.length >= 2 ? 1 : 0;
+            var leadGenre = categoryTags[pickIdx];
+            var remainingGenres = categoryTags.filter(function (_, idx) {
+                return idx !== pickIdx;
+            });
+            combinedTags = [leadGenre].concat(actorTags, remainingGenres);
+        } else {
+            combinedTags = actorTags;
         }
 
         var director = "";
@@ -529,6 +597,8 @@ function parseMovieDetail(htmlContent, pageUrl) {
             episodes: episodes
         }];
 
+        var suggestedMovies = PluginUtils.extractSuggestedMovies(html, slug, actorPlain);
+
         var cleanDesc = PluginUtils.cleanText(desc);
         if (actorPlain.length > 0 && cleanDesc.toLowerCase().indexOf(actorPlain.join(", ").toLowerCase()) === -1) {
             cleanDesc = "Diễn viên: " + actorPlain.join(", ") + (cleanDesc ? "\n" + cleanDesc : "");
@@ -544,12 +614,15 @@ function parseMovieDetail(htmlContent, pageUrl) {
             rating: 0,
             quality: "HD",
             servers: servers,
+            related: suggestedMovies,
+            recommendations: suggestedMovies,
+            similar: suggestedMovies,
             episode_current: "Full",
             lang: "Vi",
-            category: genres.join(", "),
+            category: combinedTags.join(", "),
             country: "Japan",
             director: director,
-            casts: actorTags.join(", ")
+            casts: actorPlain.join(", ")
         });
     } catch (e) {
         return "null";
