@@ -6,7 +6,7 @@ function getManifest() {
     return JSON.stringify({
         "id": "tam",
         "name": "Tam",
-        "version": "1.5.3",
+        "version": "1.5.4",
         "baseUrl": "https://123av.org",
         "referrer": "https://123av.org/",
         "iconUrl": "https://123av.org/assets/123av/favicon.png",
@@ -317,6 +317,29 @@ var PluginUtils = {
 
         return PluginUtils.parseCardsFromHtml(src.substring(startIdx), currentSlug, excludeActors).slice(0, 12);
     },
+    extractStreamQuick: function (html) {
+        var src = String(html || "")
+            .replace(/\\\//g, "/")
+            .replace(/\\x2d/gi, "-")
+            .replace(/%2d/gi, "-");
+
+        var m3u8Match = src.match(/https?:\/\/[^"'\s<>\\]*(?:surrit|playlist)[^"'\s<>\\]*\.m3u8[^"'\s<>\\]*/i) ||
+                        src.match(/https?:\/\/[^"'\s<>\\]+\.m3u8[^"'\s<>\\]*/i);
+        if (m3u8Match && m3u8Match[0].indexOf("mrstcdn.store") === -1) {
+            return [m3u8Match[0]];
+        }
+
+        var cdnUuidMatch = src.match(/(?:https?:)?\/\/([a-z0-9.-]*(?:surrit|sixyik|nineyu|fourhoi)\.com)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
+        if (cdnUuidMatch) {
+            var uuid = cdnUuidMatch[2];
+            return [
+                "https://c.surrit.com/" + uuid + "/playlist.m3u8",
+                "https://surrit.com/" + uuid + "/playlist.m3u8"
+            ];
+        }
+
+        return [];
+    },
     unpackEvalBlocks: function (html) {
         var src = String(html || "");
         var result = src;
@@ -324,11 +347,11 @@ var PluginUtils = {
         var searchFrom = 0;
         var unpackedCount = 0;
 
-        while (unpackedCount < 3) {
+        while (unpackedCount < 2) {
             var idx = src.indexOf(marker, searchFrom);
             if (idx === -1) break;
 
-            var tail = src.substring(idx, Math.min(src.length, idx + 4000));
+            var tail = src.substring(idx, Math.min(src.length, idx + 3500));
             var endMatch = tail.match(/,\s*(\d+)\s*,\s*(\d+)\s*,\s*(['"])([\s\S]*?)\3\s*\.split\s*\(\s*(['"])\|\5\s*\)/);
             if (!endMatch) {
                 searchFrom = idx + marker.length;
@@ -367,6 +390,9 @@ var PluginUtils = {
         return result;
     },
     extractStreamsFromHtml: function (html) {
+        var quick = PluginUtils.extractStreamQuick(html);
+        if (quick.length > 0) return quick;
+
         var expandedHtml = PluginUtils.unpackEvalBlocks(html);
         var content = expandedHtml
             .replace(/\\\//g, "/")
@@ -583,7 +609,8 @@ function parseMovieDetail(htmlContent, pageUrl) {
             if (pageSlugMatch) slug = pageSlugMatch[1];
         }
 
-        var streamUrls = PluginUtils.extractStreamsFromHtml(html);
+        // Chỉ lấy nhanh luồng có sẵn trong HTML để tránh treo lúc mở trang chi tiết
+        var streamUrls = PluginUtils.extractStreamQuick(html);
         var episodes = [];
         for (var s = 0; s < streamUrls.length; s++) {
             episodes.push({
@@ -594,7 +621,7 @@ function parseMovieDetail(htmlContent, pageUrl) {
         }
         if (episodes.length === 0) {
             episodes.push({
-                id: "",
+                id: slug ? ("vi/" + slug) : "",
                 name: "Full",
                 slug: "full"
             });
@@ -639,8 +666,18 @@ function parseMovieDetail(htmlContent, pageUrl) {
 
 function parseDetailResponse(htmlContent, pageUrl) {
     var html = String(htmlContent || "");
-    var streamUrls = PluginUtils.extractStreamsFromHtml(html);
-    var streamUrl = streamUrls.length > 0 ? streamUrls[0] : "";
+    var cleanPageUrl = String(pageUrl || "").trim();
+    var streamUrl = "";
+
+    if (/\.m3u8(?:[?#].*)?$/i.test(cleanPageUrl)) {
+        streamUrl = cleanPageUrl;
+    } else if (/^\s*#EXTM3U/i.test(html)) {
+        var embedded = html.match(/https?:\/\/[^\s"'<>]+\.m3u8[^\s"'<>]*/i);
+        streamUrl = embedded ? embedded[0] : cleanPageUrl;
+    } else {
+        var streamUrls = PluginUtils.extractStreamsFromHtml(html);
+        streamUrl = streamUrls.length > 0 ? streamUrls[0] : "";
+    }
 
     return JSON.stringify({
         url: streamUrl,
