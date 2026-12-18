@@ -28,6 +28,13 @@
             "version": "1.0.4",
             "scriptUrl": "https://raw.githubusercontent.com/loiikoii/zax/refs/heads/main/sup_plugin.js",
             "iconUrl": "https://raw.githubusercontent.com/loiikoii/zax/refs/heads/main/miss.ico"
+        },
+        {
+            "id": "kho",
+            "name": "Kho",
+            "version": "1.4.9",
+            "scriptUrl": "https://raw.githubusercontent.com/loiikoii/zax/refs/heads/main/kho_plugin.js",
+            "iconUrl": "https://raw.githubusercontent.com/loiikoii/zax/refs/heads/main/miss.ico"
         }
     ]
 }
