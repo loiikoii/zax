@@ -18,8 +18,15 @@
         {
             "id": "tam",
             "name": "Tam",
-            "version": "1.5.3",
+            "version": "1.5.4",
             "scriptUrl": "https://raw.githubusercontent.com/loiikoii/zax/refs/heads/main/tam_plugin.js",
+            "iconUrl": "https://raw.githubusercontent.com/loiikoii/zax/refs/heads/main/miss.ico"
+        },
+        {
+            "id": "sup",
+            "name": "Sup",
+            "version": "1.0.3",
+            "scriptUrl": "https://raw.githubusercontent.com/loiikoii/zax/refs/heads/main/sup_plugin.js",
             "iconUrl": "https://raw.githubusercontent.com/loiikoii/zax/refs/heads/main/miss.ico"
         }
     ]
