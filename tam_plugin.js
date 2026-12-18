@@ -6,7 +6,7 @@ function getManifest() {
     return JSON.stringify({
         "id": "tam",
         "name": "Tam",
-        "version": "1.5.4",
+        "version": "1.5.5",
         "baseUrl": "https://123av.org",
         "referrer": "https://123av.org/",
         "iconUrl": "https://123av.org/assets/123av/favicon.png",
@@ -333,8 +333,8 @@ var PluginUtils = {
         if (cdnUuidMatch) {
             var uuid = cdnUuidMatch[2];
             return [
-                "https://c.surrit.com/" + uuid + "/playlist.m3u8",
-                "https://surrit.com/" + uuid + "/playlist.m3u8"
+                "https://surrit.com/" + uuid + "/playlist.m3u8",
+                "https://c.surrit.com/" + uuid + "/playlist.m3u8"
             ];
         }
 
@@ -426,8 +426,8 @@ var PluginUtils = {
         var cdnUuidMatch = content.match(/(?:https?:)?\/\/([a-z0-9.-]*(?:surrit|sixyik|nineyu|fourhoi)\.com)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
         if (cdnUuidMatch) {
             var uuid = cdnUuidMatch[2];
-            pushUrl("https://c.surrit.com/" + uuid + "/playlist.m3u8");
             pushUrl("https://surrit.com/" + uuid + "/playlist.m3u8");
+            pushUrl("https://c.surrit.com/" + uuid + "/playlist.m3u8");
             return urls;
         }
 
@@ -459,8 +459,8 @@ var PluginUtils = {
                 }
             }
             if (hasHint) {
-                pushUrl("https://c.surrit.com/" + u + "/playlist.m3u8");
                 pushUrl("https://surrit.com/" + u + "/playlist.m3u8");
+                pushUrl("https://c.surrit.com/" + u + "/playlist.m3u8");
                 break;
             }
         }
@@ -611,19 +611,22 @@ function parseMovieDetail(htmlContent, pageUrl) {
 
         // Chỉ lấy nhanh luồng có sẵn trong HTML để tránh treo lúc mở trang chi tiết
         var streamUrls = PluginUtils.extractStreamQuick(html);
+        var detailSlugPath = slug ? ("vi/" + slug) : "";
         var episodes = [];
         for (var s = 0; s < streamUrls.length; s++) {
             episodes.push({
                 id: streamUrls[s],
-                name: s === 0 ? "Full (CDN Nhanh)" : "Full (Dự phòng)",
-                slug: "part-" + (s + 1)
+                name: s === 0 ? "Full (surrit.com)" : "Full (c.surrit.com)",
+                slug: detailSlugPath || ("part-" + (s + 1)),
+                url: streamUrls[s],
+                link_m3u8: streamUrls[s]
             });
         }
         if (episodes.length === 0) {
             episodes.push({
-                id: slug ? ("vi/" + slug) : "",
+                id: detailSlugPath,
                 name: "Full",
-                slug: "full"
+                slug: detailSlugPath || "full"
             });
         }
 
@@ -683,9 +686,8 @@ function parseDetailResponse(htmlContent, pageUrl) {
         url: streamUrl,
         isEmbed: false,
         headers: {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-            "Referer": "https://123av.org/",
-            "Origin": "https://123av.org"
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "Referer": "https://123av.org/"
         },
         subtitles: []
     });
