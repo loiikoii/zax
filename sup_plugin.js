@@ -6,7 +6,7 @@ function getManifest() {
     return JSON.stringify({
         "id": "sup",
         "name": "SUP",
-        "version": "1.0.3",
+        "version": "1.0.4",
         "baseUrl": "https://supjav.xxx",
         "referrer": "https://supjav.xxx/",
         "iconUrl": "https://supjav.xxx/assets/favicon-180.png?v=2",
@@ -206,22 +206,31 @@ var PluginUtils = {
         return (marker && marker[1]) ? PluginUtils.parseCardsFromHtml(marker[1], currentId).slice(0, 12) : [];
     },
     extractPlayUrls: function (html) {
+        var src = String(html || "").replace(/\\\//g, "/");
         var list = [];
         var seen = {};
         var push = function (raw, name) {
-            var u = PluginUtils.normalizeUrl(String(raw || "").replace(/\\\//g, "/"), "https://supjav.xxx");
+            var u = PluginUtils.normalizeUrl(String(raw || "").trim(), "https://supjav.xxx");
             if (!u || seen[u]) return;
             seen[u] = true;
             list.push({ id: u, name: name || ("VIP #" + (list.length + 1)) });
         };
 
-        var btnRegex = /<a\b[^>]*class=["'][^"']*btn-server[^"']*["'][^>]*data-link=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+        var dataLinkRegex = /<a\b[^>]*data-link=["']([^"']*\/play\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
         var m;
-        while ((m = btnRegex.exec(html)) !== null) {
+        while ((m = dataLinkRegex.exec(src)) !== null) {
             push(m[1], PluginUtils.cleanText(m[2]));
         }
-        var embedMatch = String(html || "").match(/"embedUrl"\s*:\s*"([^"]+)"/i);
+
+        var embedMatch = src.match(/"embedUrl"\s*:\s*"([^"]+)"/i);
         if (embedMatch) push(embedMatch[1], "VIP #1");
+
+        var rawPlayRegex = /https?:\/\/supjav\.xxx\/play\/\d+\/\d+/gi;
+        var rm;
+        while ((rm = rawPlayRegex.exec(src)) !== null) {
+            push(rm[0], "VIP #" + (list.length + 1));
+        }
+
         return list;
     }
 };
@@ -341,6 +350,21 @@ function parseMovieDetail(htmlContent, pageUrl) {
 
 function parseDetailResponse(htmlContent, pageUrl) {
     var html = String(htmlContent || "");
+    var currentUrl = String(pageUrl || "").trim();
+
+    if (currentUrl.indexOf("/play/") !== -1) {
+        return JSON.stringify({
+            url: PluginUtils.normalizeUrl(currentUrl, "https://supjav.xxx"),
+            isEmbed: true,
+            headers: {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+                "Referer": "https://supjav.xxx/",
+                "Origin": "https://supjav.xxx"
+            },
+            subtitles: []
+        });
+    }
+
     var playServers = PluginUtils.extractPlayUrls(html);
     var playUrl = playServers.length > 0 ? playServers[0].id : "";
 
@@ -349,7 +373,7 @@ function parseDetailResponse(htmlContent, pageUrl) {
         isEmbed: true,
         headers: {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-            "Referer": pageUrl || "https://supjav.xxx/",
+            "Referer": currentUrl || "https://supjav.xxx/",
             "Origin": "https://supjav.xxx"
         },
         subtitles: []
@@ -377,3 +401,4 @@ function parseCategoriesResponse(html) {
 
 function parseCountriesResponse(html) { return "[]"; }
 function parseYearsResponse(html) { return "[]"; }
+```[cite: 1, 2, 3]
