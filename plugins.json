@@ -25,7 +25,7 @@
         {
             "id": "sup",
             "name": "Sup",
-            "version": "1.0.4",
+            "version": "1.1.0",
             "scriptUrl": "https://raw.githubusercontent.com/loiikoii/zax/refs/heads/main/sup_plugin.js",
             "iconUrl": "https://raw.githubusercontent.com/loiikoii/zax/refs/heads/main/miss.ico"
         },
