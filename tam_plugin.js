@@ -6,7 +6,7 @@ function getManifest() {
     return JSON.stringify({
         "id": "tam",
         "name": "Tam",
-        "version": "1.5.5",
+        "version": "1.5.6",
         "baseUrl": "https://123av.org",
         "referrer": "https://123av.org/",
         "iconUrl": "https://123av.org/assets/123av/favicon.png",
@@ -116,8 +116,13 @@ function getUrlSearch(keyword, filtersJson) {
         filters = {};
     }
     var page = parseInt(filters.page, 10) || 1;
-    var cleanKeyword = encodeURIComponent(String(keyword || "").trim());
-    return "https://123av.org/vi/search/" + cleanKeyword + "?page=" + page;
+    var rawKeyword = String(keyword || "").trim().replace(/\s+/g, " ");
+    var cleanKeyword = encodeURIComponent(rawKeyword);
+    var url = "https://123av.org/vi/search/" + cleanKeyword;
+    if (page > 1) {
+        url += "?page=" + page;
+    }
+    return url;
 }
 
 function getUrlDetail(slug) {
@@ -333,8 +338,8 @@ var PluginUtils = {
         if (cdnUuidMatch) {
             var uuid = cdnUuidMatch[2];
             return [
-                "https://surrit.com/" + uuid + "/playlist.m3u8",
-                "https://c.surrit.com/" + uuid + "/playlist.m3u8"
+                "https://c.surrit.com/" + uuid + "/playlist.m3u8",
+                "https://surrit.com/" + uuid + "/playlist.m3u8"
             ];
         }
 
@@ -426,8 +431,8 @@ var PluginUtils = {
         var cdnUuidMatch = content.match(/(?:https?:)?\/\/([a-z0-9.-]*(?:surrit|sixyik|nineyu|fourhoi)\.com)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
         if (cdnUuidMatch) {
             var uuid = cdnUuidMatch[2];
-            pushUrl("https://surrit.com/" + uuid + "/playlist.m3u8");
             pushUrl("https://c.surrit.com/" + uuid + "/playlist.m3u8");
+            pushUrl("https://surrit.com/" + uuid + "/playlist.m3u8");
             return urls;
         }
 
@@ -459,8 +464,8 @@ var PluginUtils = {
                 }
             }
             if (hasHint) {
-                pushUrl("https://surrit.com/" + u + "/playlist.m3u8");
                 pushUrl("https://c.surrit.com/" + u + "/playlist.m3u8");
+                pushUrl("https://surrit.com/" + u + "/playlist.m3u8");
                 break;
             }
         }
@@ -616,7 +621,7 @@ function parseMovieDetail(htmlContent, pageUrl) {
         for (var s = 0; s < streamUrls.length; s++) {
             episodes.push({
                 id: streamUrls[s],
-                name: s === 0 ? "Full (surrit.com)" : "Full (c.surrit.com)",
+                name: s === 0 ? "Full (c.surrit.com)" : "Full (surrit.com)",
                 slug: detailSlugPath || ("part-" + (s + 1)),
                 url: streamUrls[s],
                 link_m3u8: streamUrls[s]
