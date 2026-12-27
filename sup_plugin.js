@@ -6,7 +6,7 @@ function getManifest() {
     return JSON.stringify({
         "id": "sup",
         "name": "Sup",
-        "version": "1.1.0",
+        "version": "1.1.1",
         "baseUrl": "https://123av.org",
         "referrer": "https://123av.org/",
         "iconUrl": "https://123av.org/assets/123av/favicon.png",
@@ -567,29 +567,60 @@ function parseListResponse(html) {
 }
 
 function parseSearchResponse(html) {
-    var parsed = JSON.parse(parseListResponse(html));
-    if (!parsed.items || parsed.items.length === 0) {
-        var fallbackItems = PluginUtils.parseSearchFallback(html);
-        if (fallbackItems.length > 0) {
-            parsed.items = fallbackItems;
-            parsed.pagination.totalItems = fallbackItems.length;
+    try {
+        var raw = String(html || "");
+        var parsed = JSON.parse(parseListResponse(raw));
+        if (!parsed.items || parsed.items.length === 0) {
+            var fallbackItems = PluginUtils.parseSearchFallback(raw);
+            if (fallbackItems.length > 0) {
+                parsed.items = fallbackItems;
+            }
         }
-    }
 
-    // Đưa kết quả khớp mã/từ khóa (nếu có) lên vị trí đầu, giữ các phim liên quan phía sau
-    var queryMatch = String(html || "").match(/<title[^>]*>([^<]+)<\/title>/i);
-    var titleText = queryMatch ? queryMatch[1].toLowerCase() : "";
-    var codeMatch = titleText.match(/([a-z0-9]+-\d+)/i);
-    if (codeMatch && parsed.items.length > 1) {
-        var targetCode = codeMatch[1].toLowerCase();
-        parsed.items.sort(function (a, b) {
-            var aHit = ((a.slug || "") + " " + (a.title || "")).toLowerCase().indexOf(targetCode) !== -1 ? 0 : 1;
-            var bHit = ((b.slug || "") + " " + (b.title || "")).toLowerCase().indexOf(targetCode) !== -1 ? 0 : 1;
-            return aHit - bHit;
+        // Bóc mã/từ khóa từ <title> hoặc heading để ưu tiên phim khớp từ khóa
+        var titleMatch = raw.match(/<title[^>]*>([^<]+)<\/title>/i);
+        var titleText = titleMatch ? PluginUtils.cleanText(titleMatch[1]).toLowerCase() : "";
+        var codeMatch = titleText.match(/\b([a-z0-9]{2,8}-\d{2,5})\b/i);
+
+        if (codeMatch && parsed.items && parsed.items.length > 0) {
+            var targetCode = codeMatch[1].toLowerCase();
+            var exactMatches = [];
+            var relatedMatches = [];
+
+            for (var i = 0; i < parsed.items.length; i++) {
+                var item = parsed.items[i];
+                var hay = ((item.slug || "") + " " + (item.title || "") + " " + (item.lang || "")).toLowerCase();
+                if (hay.indexOf(targetCode) !== -1) {
+                    exactMatches.push(item);
+                } else {
+                    relatedMatches.push(item);
+                }
+            }
+
+            parsed.items = exactMatches.length > 0
+                ? exactMatches.concat(relatedMatches.slice(0, 12))
+                : parsed.items;
+        }
+
+        parsed.pagination = {
+            currentPage: 1,
+            totalPages: 1,
+            totalItems: parsed.items ? parsed.items.length : 0,
+            itemsPerPage: 20
+        };
+
+        return JSON.stringify(parsed);
+    } catch (e) {
+        return JSON.stringify({
+            items: [],
+            pagination: {
+                currentPage: 1,
+                totalPages: 1,
+                totalItems: 0,
+                itemsPerPage: 20
+            }
         });
     }
-
-    return JSON.stringify(parsed);
 }
 
 function parseMovieDetail(htmlContent, pageUrl) {
